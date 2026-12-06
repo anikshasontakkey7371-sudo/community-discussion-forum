@@ -1,0 +1,330 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum RoomType {
+  PUBLIC
+  PRIVATE
+  DIRECT
+}
+
+enum RoomRole {
+  OWNER
+  MODERATOR
+  MEMBER
+}
+
+enum NotificationType {
+  REPLY
+  MENTION
+  DIRECT_MESSAGE
+  SYSTEM
+}
+
+enum FlagStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FlagTargetType {
+  POST
+  COMMENT
+}
+
+enum FlagReason {
+  SPAM
+  HARASSMENT
+  MISINFORMATION
+  OFF_TOPIC
+  OTHER
+}
+
+model User {
+  id                  String     @id @default(cuid())
+  email               String     @unique
+  username            String     @unique
+  displayName         String
+  passwordHash        String
+  avatarUrl           String?
+  bio                 String?
+  role                Role       @default(MEMBER)
+  status              UserStatus @default(ACTIVE)
+  suspendedUntil      DateTime?
+  reputation          Int        @default(0)
+  onboarded           Boolean    @default(false)
+  resetTokenHash      String?
+  resetTokenExpiresAt DateTime?
+  lastSeenAt          DateTime   @default(now())
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  posts                 Post[]
+  comments              Comment[]
+  votes                 Vote[]
+  bookmarks             Bookmark[]
+  createdRooms          Room[]           @relation("RoomCreator")
+  roomMemberships       RoomMember[]
+  messages              Message[]
+  notificationsReceived Notification[]   @relation("NotificationRecipient")
+  notificationsActed    Notification[]   @relation("NotificationActor")
+  flagsSubmitted        Flag[]           @relation("FlagReporter")
+  flagsReviewed         Flag[]           @relation("FlagReviewer")
+  moderationLogs        ModerationLog[]  @relation("ModerationActor")
+
+  @@index([username])
+  @@index([role])
+  @@index([status])
+  @@index([reputation])
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String
+  icon        String   @default("MessageSquare")
+  color       String   @default("#6366f1")
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  posts Post[]
+
+  @@index([slug])
+}
+
+model Tag {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  createdAt DateTime  @default(now())
+
+  posts PostTag[]
+
+  @@index([slug])
+}
+
+model Post {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  content       String
+  attachments   Json     @default("[]")
+  isPinned      Boolean  @default(false)
+  isLocked      Boolean  @default(false)
+  isRemoved     Boolean  @default(false)
+  score         Int      @default(0)
+  trendingScore Float    @default(0)
+  commentCount  Int      @default(0)
+  viewCount     Int      @default(0)
+  authorId      String
+  categoryId    String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  author    User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  category  Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tags      PostTag[]
+  comments  Comment[]
+  votes     Vote[]
+  bookmarks Bookmark[]
+  flags     Flag[]
+
+  @@index([categoryId, createdAt])
+  @@index([authorId, createdAt])
+  @@index([isRemoved, createdAt])
+  @@index([score])
+  @@index([trendingScore])
+}
+
+model PostTag {
+  postId String
+  tagId  String
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+  @@index([tagId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  isRemoved Boolean  @default(false)
+  score     Int      @default(0)
+  authorId  String
+  postId    String
+  parentId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author  User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  post    Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[] @relation("CommentReplies")
+  votes   Vote[]
+  flags   Flag[]
+
+  @@index([postId, createdAt])
+  @@index([parentId])
+  @@index([authorId])
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  value     Int
+  userId    String
+  postId    String?
+  commentId String?
+  createdAt DateTime @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post    Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@unique([userId, commentId])
+  @@index([postId])
+  @@index([commentId])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([userId, createdAt])
+}
+
+model Room {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String?  @unique
+  description String?
+  type        RoomType @default(PUBLIC)
+  directKey   String?  @unique
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User         @relation("RoomCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   RoomMember[]
+  messages  Message[]
+
+  @@index([type])
+}
+
+model RoomMember {
+  id         String   @id @default(cuid())
+  roomId     String
+  userId     String
+  role       RoomRole @default(MEMBER)
+  lastReadAt DateTime @default(now())
+  joinedAt   DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  content     String
+  attachments Json     @default("[]")
+  roomId      String
+  senderId    String
+  isEdited    Boolean  @default(false)
+  isDeleted   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@index([senderId])
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  type        NotificationType
+  title       String
+  body        String
+  link        String?
+  isRead      Boolean          @default(false)
+  metadata    Json?
+  recipientId String
+  actorId     String?
+  createdAt   DateTime         @default(now())
+
+  recipient User  @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, isRead, createdAt])
+}
+
+model Flag {
+  id             String         @id @default(cuid())
+  reason         FlagReason
+  details        String?
+  status         FlagStatus     @default(PENDING)
+  targetType     FlagTargetType
+  reporterId     String
+  postId         String?
+  commentId      String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  reporter   User     @relation("FlagReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  post       Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment    Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("FlagReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([postId])
+  @@index([commentId])
+}
+
+model ModerationLog {
+  id         String   @id @default(cuid())
+  action     String
+  targetType String
+  targetId   String
+  details    String?
+  actorId    String
+  createdAt  DateTime @default(now())
+
+  actor User @relation("ModerationActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([actorId])
+}
