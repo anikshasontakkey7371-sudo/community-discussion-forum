@@ -14,29 +14,36 @@ export class SearchSyncProcessor extends WorkerHost {
 
   async process(job: Job<SearchSyncJobData>) {
     const { entity, action, id } = job.data;
-    if (action === 'delete') {
-      await this.searchService.removeDocument(entity, id);
-      return;
-    }
 
-    switch (entity) {
-      case 'post':
-        await this.searchService.indexPost(id);
-        break;
-      case 'comment':
-        await this.searchService.indexComment(id);
-        break;
-      case 'user':
-        await this.searchService.indexUser(id);
-        break;
-      case 'category':
-        await this.searchService.indexCategory(id);
-        break;
-      case 'tag':
-        await this.searchService.indexTag(id);
-        break;
-      default:
-        this.logger.warn(`Unknown search sync entity: ${String(entity)}`);
+    try {
+      if (action === 'delete') {
+        await this.searchService.removeDocument(entity, id);
+        return;
+      }
+
+      switch (entity) {
+        case 'post':
+          await this.searchService.indexPost(id);
+          break;
+        case 'comment':
+          await this.searchService.indexComment(id);
+          break;
+        case 'user':
+          await this.searchService.indexUser(id);
+          break;
+        case 'category':
+          await this.searchService.indexCategory(id);
+          break;
+        case 'tag':
+          await this.searchService.indexTag(id);
+          break;
+        default:
+          this.logger.warn(`Unknown search sync entity: ${String(entity)}`);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Search sync job skipped (${entity}:${action}:${id}): ${(err as Error).message}`,
+      );
     }
   }
 }
